@@ -109,7 +109,7 @@ tài nguyên; sau warmup 60 s, P95 ở 20 rps ổn định ~165–178 ms.
 ## 5. Smoke PSO 2 evaluation
 
 Chạy `mode=run -f max_evals=2`, mỗi eval gồm: áp `cpus`/`memory`, restart
-backend, warmup 60 s + steady 120 s tại 20 rps, lấy mẫu cgroup mỗi 2 s.
+backend, warmup 60 s + steady 120 s tại 20 rps, lấy mẫu cgroup mỗi 1 s.
 
 | # | backend | mysql | P95 (ms) | throughput (rps) | CPU backend | CPU mysql | RAM peak backend | RAM peak mysql | throttle backend | OOM | F |
 |---|---|---|---|---|---|---|---|---|---|---|---|
