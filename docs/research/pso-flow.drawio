@@ -1,0 +1,298 @@
+<mxfile host="app.diagrams.net" pages="3">
+  <diagram id="p1" name="1. Luồng thực tế">
+    <mxGraphModel grid="1" page="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" pageScale="1" pageWidth="1400" pageHeight="1560" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="2" parent="1" style="text;html=1;fontSize=22;fontStyle=1;align=left;verticalAlign=middle;fontColor=#1a1a1a;" value="Quy trình PSO thực tế trong dự án" vertex="1">
+          <mxGeometry height="40" width="1000" x="40" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="3" parent="1" style="text;html=1;fontSize=13;align=left;verticalAlign=middle;fontColor=#666666;" value="Mỗi evaluation = một lần áp cấu hình + đo tải + tính F. Cột trái là biến đi vào/ra của bước." vertex="1">
+          <mxGeometry height="30" width="1200" x="40" y="62" as="geometry" />
+        </mxCell>
+        <mxCell id="4" parent="1" style="text;html=1;fontSize=11;align=left;verticalAlign=middle;fontColor=#666666;" value="Màu: xanh dương = bước code · vàng = biến · xanh lá = đo lường · cam = vòng lặp · tím = kết quả" vertex="1">
+          <mxGeometry height="30" width="1200" x="40" y="105" as="geometry" />
+        </mxCell>
+        <mxCell id="5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="&lt;b&gt;1. Nạp cấu hình&lt;/b&gt;&lt;br&gt;experiments/config.yaml&lt;br&gt;search_space · slo · fitness · budget" vertex="1">
+          <mxGeometry height="100" width="480" x="360" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="6" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="&lt;b&gt;2. Khởi tạo quần thể&lt;/b&gt;&lt;br&gt;runner.py:394 run_pso()&lt;br&gt;runner.py:234 init_particle() + repair()" vertex="1">
+          <mxGeometry height="100" width="480" x="360" y="285" as="geometry" />
+        </mxCell>
+        <mxCell id="7" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="&lt;b&gt;3. evaluate(x)&lt;/b&gt;&lt;br&gt;runner.py:294&lt;br&gt;một evaluation = một lần đo" vertex="1">
+          <mxGeometry height="100" width="480" x="360" y="410" as="geometry" />
+        </mxCell>
+        <mxCell id="8" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="&lt;b&gt;4. Áp cấu hình&lt;/b&gt;&lt;br&gt;runner.py:245 apply_config()&lt;br&gt;docker update + restart backend" vertex="1">
+          <mxGeometry height="100" width="480" x="360" y="535" as="geometry" />
+        </mxCell>
+        <mxCell id="9" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="&lt;b&gt;5. Chờ backend sẵn sàng&lt;/b&gt;&lt;br&gt;runner.py:106 wait_health()&lt;br&gt;GET /health, tối đa 90 s" vertex="1">
+          <mxGeometry height="100" width="480" x="360" y="660" as="geometry" />
+        </mxCell>
+        <mxCell id="10" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="&lt;b&gt;6. Tạo tải&lt;/b&gt;&lt;br&gt;runner.py:253 run_k6()&lt;br&gt;load/steady.js: warmup + steady" vertex="1">
+          <mxGeometry height="100" width="480" x="360" y="785" as="geometry" />
+        </mxCell>
+        <mxCell id="11" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="&lt;b&gt;7. Lấy mẫu cgroup&lt;/b&gt;&lt;br&gt;runner.py:126 Sampler (mỗi 1 s)&lt;br&gt;runner.py:177 oom_delta()" vertex="1">
+          <mxGeometry height="100" width="480" x="360" y="910" as="geometry" />
+        </mxCell>
+        <mxCell id="12" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="&lt;b&gt;8. Tính fitness&lt;/b&gt;&lt;br&gt;runner.py:335 fitness()&lt;br&gt;F = α·L_norm + β·R_norm + γ·P_SLA" vertex="1">
+          <mxGeometry height="100" width="480" x="360" y="1035" as="geometry" />
+        </mxCell>
+        <mxCell id="13" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="&lt;b&gt;9. Cập nhật pbest / gbest&lt;/b&gt;&lt;br&gt;runner.py:439-446&lt;br&gt;chọn theo F nhỏ nhất" vertex="1">
+          <mxGeometry height="100" width="480" x="360" y="1160" as="geometry" />
+        </mxCell>
+        <mxCell id="14" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="&lt;b&gt;10. Lặp hoặc dừng&lt;/b&gt;&lt;br&gt;runner.py:417-450&lt;br&gt;8 vòng; stall=3; max_evals=80" vertex="1">
+          <mxGeometry height="100" width="480" x="360" y="1285" as="geometry" />
+        </mxCell>
+        <mxCell id="15" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;dashed=1;fontSize=11;align=left;spacingLeft=8;verticalAlign=middle;" value="x ∈ [0.5, 4.0] core&lt;br&gt;mem ∈ [768, 4096] MB (bước 128)&lt;br&gt;α=β=0.5; γ=1.0; w_oom=100" vertex="1">
+          <mxGeometry height="100" width="290" x="40" y="160" as="geometry" />
+        </mxCell>
+        <mxCell id="16" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;dashed=1;fontSize=11;align=left;spacingLeft=8;verticalAlign=middle;" value="swarm = 10&lt;br&gt;x_i ngẫu nhiên; v_i = 0&lt;br&gt;pbest_i = x_i; gbest_F = ∞" vertex="1">
+          <mxGeometry height="100" width="290" x="40" y="285" as="geometry" />
+        </mxCell>
+        <mxCell id="17" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;dashed=1;fontSize=11;align=left;spacingLeft=8;verticalAlign=middle;" value="x = [cpu_be, mem_be, cpu_db, mem_db]&lt;br&gt;4 chiều" vertex="1">
+          <mxGeometry height="100" width="290" x="40" y="410" as="geometry" />
+        </mxCell>
+        <mxCell id="18" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;dashed=1;fontSize=11;align=left;spacingLeft=8;verticalAlign=middle;" value="docker update --cpus --memory&lt;br&gt;restart backend&lt;br&gt;JAVA_TOOL_OPTIONS = MaxRAMPercentage=70" vertex="1">
+          <mxGeometry height="100" width="290" x="40" y="535" as="geometry" />
+        </mxCell>
+        <mxCell id="19" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;dashed=1;fontSize=11;align=left;spacingLeft=8;verticalAlign=middle;" value="healthy = true/false&lt;br&gt;timeout 90 s" vertex="1">
+          <mxGeometry height="100" width="290" x="40" y="660" as="geometry" />
+        </mxCell>
+        <mxCell id="20" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;dashed=1;fontSize=11;align=left;spacingLeft=8;verticalAlign=middle;" value="target_rps = 20&lt;br&gt;warmup 60 s; steady 120 s&lt;br&gt;endpoints: /health, /rent-home, /rentaler" vertex="1">
+          <mxGeometry height="100" width="290" x="40" y="785" as="geometry" />
+        </mxCell>
+        <mxCell id="21" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;dashed=1;fontSize=11;align=left;spacingLeft=8;verticalAlign=middle;" value="cpu_used; mem_peak_mb&lt;br&gt;throttled_ratio&lt;br&gt;oom; oom_kill; restarts" vertex="1">
+          <mxGeometry height="100" width="290" x="40" y="910" as="geometry" />
+        </mxCell>
+        <mxCell id="22" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;dashed=1;fontSize=11;align=left;spacingLeft=8;verticalAlign=middle;" value="L_norm = p95 / 500&lt;br&gt;R_norm = ½(ΣCPU/4 + ΣRAM/4096)&lt;br&gt;P_SLA = max(0,(p95−500)/500) + 100·oom" vertex="1">
+          <mxGeometry height="100" width="290" x="40" y="1035" as="geometry" />
+        </mxCell>
+        <mxCell id="23" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;dashed=1;fontSize=11;align=left;spacingLeft=8;verticalAlign=middle;" value="nếu F &lt; pbest_F → pbest = x&lt;br&gt;nếu F &lt; gbest_F → gbest = x&lt;br&gt;velocity: w=0.72; c1=c2=1.49" vertex="1">
+          <mxGeometry height="100" width="290" x="40" y="1160" as="geometry" />
+        </mxCell>
+        <mxCell id="24" parent="1" style="rounded=0;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;dashed=1;fontSize=11;align=left;spacingLeft=8;verticalAlign=middle;" value="max_evals = 80; stall = 3&lt;br&gt;→ pso-*.jsonl; gbest-*.json" vertex="1">
+          <mxGeometry height="100" width="290" x="40" y="1285" as="geometry" />
+        </mxCell>
+        <mxCell id="25" edge="1" parent="1" source="5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="6" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="26" edge="1" parent="1" source="6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="7" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="27" edge="1" parent="1" source="7" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="8" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="28" edge="1" parent="1" source="8" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="9" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="29" edge="1" parent="1" source="9" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="10" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="30" edge="1" parent="1" source="10" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="11" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="31" edge="1" parent="1" source="11" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="12" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="32" edge="1" parent="1" source="12" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="13" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="33" edge="1" parent="1" source="13" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="14" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="34" edge="1" parent="1" source="15" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#b3b3b3;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="5" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="35" edge="1" parent="1" source="16" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#b3b3b3;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="6" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="36" edge="1" parent="1" source="17" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#b3b3b3;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="7" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="37" edge="1" parent="1" source="18" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#b3b3b3;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="8" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="38" edge="1" parent="1" source="19" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#b3b3b3;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="9" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="39" edge="1" parent="1" source="20" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#b3b3b3;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="10" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="40" edge="1" parent="1" source="21" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#b3b3b3;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="11" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="41" edge="1" parent="1" source="22" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#b3b3b3;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="12" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="42" edge="1" parent="1" source="23" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#b3b3b3;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="13" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="43" edge="1" parent="1" source="24" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#b3b3b3;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="14" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="44" edge="1" parent="1" source="14" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeWidth=2;strokeColor=#d79b00;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;" target="7" value="">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="900" y="1335" />
+              <mxPoint x="900" y="460" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="45" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;align=left;spacingLeft=8;verticalAlign=middle;" value="&lt;b&gt;↻ Lặp 8 vòng × 10 hạt&lt;/b&gt;&lt;br&gt;v = w·v + c1·r1·(pbest−x)&lt;br&gt;+ c2·r2·(gbest−x)&lt;br&gt;repair() kẹp ΣCPU≤4, ΣRAM≤4096" vertex="1">
+          <mxGeometry height="110" width="300" x="910" y="810" as="geometry" />
+        </mxCell>
+        <mxCell id="46" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="&lt;b&gt;Kết quả&lt;/b&gt;&lt;br&gt;results/raw/pso-*.jsonl + gbest-*.json&lt;br&gt;chưa cài validation (mới ở config)" vertex="1">
+          <mxGeometry height="90" width="480" x="360" y="1415" as="geometry" />
+        </mxCell>
+        <mxCell id="47" edge="1" parent="1" source="14" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeWidth=1.5;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="46" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="p2" name="2. Đối chiếu lý thuyết">
+    <mxGraphModel grid="1" page="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" pageScale="1" pageWidth="1600" pageHeight="1260" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="48" parent="1" style="text;html=1;fontSize=22;fontStyle=1;align=left;verticalAlign=middle;fontColor=#1a1a1a;" value="Đối chiếu quy trình lý thuyết và thực tế" vertex="1">
+          <mxGeometry height="40" width="1200" x="40" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="49" parent="1" style="text;html=1;fontSize=13;align=left;verticalAlign=middle;fontColor=#666666;" value="Cùng một vòng PSO; khác nhau ở chi phí đo, ràng buộc và độ nhiễu của môi trường." vertex="1">
+          <mxGeometry height="30" width="1300" x="40" y="62" as="geometry" />
+        </mxCell>
+        <mxCell id="50" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;" value="&lt;b&gt;Lý thuyết (Chương 2)&lt;/b&gt;" vertex="1">
+          <mxGeometry height="44" width="360" x="40" y="110" as="geometry" />
+        </mxCell>
+        <mxCell id="51" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;" value="&lt;b&gt;Thực tế trong dự án&lt;/b&gt;" vertex="1">
+          <mxGeometry height="44" width="540" x="440" y="110" as="geometry" />
+        </mxCell>
+        <mxCell id="52" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=13;fontStyle=1;align=center;verticalAlign=middle;" value="&lt;b&gt;Khác biệt / phát sinh&lt;/b&gt;" vertex="1">
+          <mxGeometry height="44" width="540" x="1020" y="110" as="geometry" />
+        </mxCell>
+        <mxCell id="53" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="Khởi tạo quần thể ngẫu nhiên trong miền tìm kiếm" vertex="1">
+          <mxGeometry height="100" width="360" x="40" y="170" as="geometry" />
+        </mxCell>
+        <mxCell id="54" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="init_particle() + repair()&lt;br&gt;runner.py:234&lt;br&gt;10 hạt × 4 chiều" vertex="1">
+          <mxGeometry height="100" width="540" x="440" y="170" as="geometry" />
+        </mxCell>
+        <mxCell id="55" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="Kẹp ngân sách ngay từ khởi tạo:&lt;br&gt;ΣCPU ≤ 4 core; ΣRAM ≤ 4096 MB" vertex="1">
+          <mxGeometry height="100" width="540" x="1020" y="170" as="geometry" />
+        </mxCell>
+        <mxCell id="56" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="Tính F(x) bằng công thức" vertex="1">
+          <mxGeometry height="100" width="360" x="40" y="288" as="geometry" />
+        </mxCell>
+        <mxCell id="57" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="fitness() runner.py:335&lt;br&gt;p95 ← k6; oom ← cgroup&lt;br&gt;x ← vector cấu hình" vertex="1">
+          <mxGeometry height="100" width="540" x="440" y="288" as="geometry" />
+        </mxCell>
+        <mxCell id="58" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="F không tự có: phải đo thật.&lt;br&gt;error_rate là ràng buộc, không vào F." vertex="1">
+          <mxGeometry height="100" width="540" x="1020" y="288" as="geometry" />
+        </mxCell>
+        <mxCell id="59" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="Đánh giá tức thời, độc lập" vertex="1">
+          <mxGeometry height="100" width="360" x="40" y="406" as="geometry" />
+        </mxCell>
+        <mxCell id="60" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="evaluate(): apply → restart →&lt;br&gt;warmup 60 s → 120 s tải → mẫu 1 s" vertex="1">
+          <mxGeometry height="100" width="540" x="440" y="406" as="geometry" />
+        </mxCell>
+        <mxCell id="61" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="1 eval ≈ 3,3 phút.&lt;br&gt;Không thể đánh giá lại nhiều lần." vertex="1">
+          <mxGeometry height="100" width="540" x="1020" y="406" as="geometry" />
+        </mxCell>
+        <mxCell id="62" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="Cập nhật pbest / gbest" vertex="1">
+          <mxGeometry height="100" width="360" x="40" y="524" as="geometry" />
+        </mxCell>
+        <mxCell id="63" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="runner.py:439-446" vertex="1">
+          <mxGeometry height="100" width="540" x="440" y="524" as="geometry" />
+        </mxCell>
+        <mxCell id="64" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="feasible chỉ ghi log, không chặn gbest;&lt;br&gt;gbest chọn theo F nhỏ nhất." vertex="1">
+          <mxGeometry height="100" width="540" x="1020" y="524" as="geometry" />
+        </mxCell>
+        <mxCell id="65" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="Cập nhật vận tốc và vị trí" vertex="1">
+          <mxGeometry height="100" width="360" x="40" y="642" as="geometry" />
+        </mxCell>
+        <mxCell id="66" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="runner.py:424-434&lt;br&gt;w=0.72; c1=c2=1.49; vmax=20%" vertex="1">
+          <mxGeometry height="100" width="540" x="440" y="642" as="geometry" />
+        </mxCell>
+        <mxCell id="67" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="Thêm repair() sau mỗi bước bay;&lt;br&gt;snap() làm tròn 0,25 core / 128 MB." vertex="1">
+          <mxGeometry height="100" width="540" x="1020" y="642" as="geometry" />
+        </mxCell>
+        <mxCell id="68" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="Dừng khi hội tụ hoặc đủ vòng" vertex="1">
+          <mxGeometry height="100" width="360" x="40" y="760" as="geometry" />
+        </mxCell>
+        <mxCell id="69" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="stall_iterations=3&lt;br&gt;max_evals=80" vertex="1">
+          <mxGeometry height="100" width="540" x="440" y="760" as="geometry" />
+        </mxCell>
+        <mxCell id="70" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="Dừng sớm vì nhiễu, không chỉ hội tụ;&lt;br&gt;ngân sách thời gian là ràng buộc." vertex="1">
+          <mxGeometry height="100" width="540" x="1020" y="760" as="geometry" />
+        </mxCell>
+        <mxCell id="71" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#666666;fontSize=12;align=left;spacingLeft=10;verticalAlign=middle;" value="Xuất gbest" vertex="1">
+          <mxGeometry height="100" width="360" x="40" y="878" as="geometry" />
+        </mxCell>
+        <mxCell id="72" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="gbest-*.json + pso-*.jsonl&lt;br&gt;(mỗi eval ghi 1 dòng)" vertex="1">
+          <mxGeometry height="100" width="540" x="440" y="878" as="geometry" />
+        </mxCell>
+        <mxCell id="73" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff2cc;strokeColor=#d6b656;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="Chưa có bước chạy lại để kiểm chứng;&lt;br&gt;validation_runs mới nằm trong config." vertex="1">
+          <mxGeometry height="100" width="540" x="1020" y="878" as="geometry" />
+        </mxCell>
+        <mxCell id="74" edge="1" parent="1" source="53" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeColor=#666666;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="54" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="75" edge="1" parent="1" source="56" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeColor=#666666;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="57" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="76" edge="1" parent="1" source="59" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeColor=#666666;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="60" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="77" edge="1" parent="1" source="62" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeColor=#666666;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="63" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="78" edge="1" parent="1" source="65" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeColor=#666666;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="66" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="79" edge="1" parent="1" source="68" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeColor=#666666;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="69" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="80" edge="1" parent="1" source="71" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endSize=8;strokeColor=#666666;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="72" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="81" edge="1" parent="1" source="54" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#999999;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="55" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="82" edge="1" parent="1" source="57" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#999999;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="58" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="83" edge="1" parent="1" source="60" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#999999;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="61" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="84" edge="1" parent="1" source="63" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#999999;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="64" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="85" edge="1" parent="1" source="66" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#999999;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="67" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="86" edge="1" parent="1" source="69" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#999999;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="70" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="87" edge="1" parent="1" source="72" style="edgeStyle=none;html=1;dashed=1;endArrow=none;strokeColor=#999999;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="73" value="">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="88" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="&lt;b&gt;Nhiễu môi trường&lt;/b&gt;&lt;br&gt;Host dùng chung: 64 container, load1 tới 6,23.&lt;br&gt;Cần lặp + Kruskal–Wallis / Mann–Whitney." vertex="1">
+          <mxGeometry height="150" width="490" x="40" y="1010" as="geometry" />
+        </mxCell>
+        <mxCell id="89" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="&lt;b&gt;Chi phí đo&lt;/b&gt;&lt;br&gt;1 eval ≈ 3,3 phút → 80 eval ≈ 4,5–5 h.&lt;br&gt;Ngân sách 10 h là ràng buộc thật." vertex="1">
+          <mxGeometry height="150" width="490" x="560" y="1010" as="geometry" />
+        </mxCell>
+        <mxCell id="90" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e1d5e7;strokeColor=#9673a6;fontSize=11;align=left;spacingLeft=10;verticalAlign=middle;" value="&lt;b&gt;Ràng buộc cứng vs mềm&lt;/b&gt;&lt;br&gt;SLO, OOM, ngân sách là điều kiện.&lt;br&gt;F là chi phí mềm; code chưa chặn gbest bằng feasible." vertex="1">
+          <mxGeometry height="150" width="490" x="1080" y="1010" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="3BnN3iPKvVl8g_RZo8u0" name="Page-3">
+    <mxGraphModel dx="1557" dy="808" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
