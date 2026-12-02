@@ -15,3 +15,7 @@ rental-management/node_modules/
 
 # Experiment raw data (aggregate CSV/figures vẫn commit)
 experiments/results/raw/
+
+# Python cache
+__pycache__/
+*.pyc

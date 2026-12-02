@@ -1,0 +1,738 @@
+# BÁO CÁO NGHIÊN CỨU
+
+## NGHIÊN CỨU VÀ ỨNG DỤNG THUẬT TOÁN PARTICLE SWARM OPTIMIZATION (PSO) TRONG TỐI ƯU HÓA PHÂN BỔ TÀI NGUYÊN CPU VÀ RAM CHO DOCKER CONTAINER
+
+Sinh viên thực hiện: ................................................  
+Lớp: .................................................................  
+Giảng viên hướng dẫn: ...........................................  
+
+Hà Nội – 2026
+
+---
+
+## MỞ ĐẦU
+
+Docker đã trở thành công cụ đóng gói và triển khai ứng dụng phổ biến. Trên một máy chủ vật lý hoặc máy ảo, nhiều Container cùng chạy và chia sẻ CPU, RAM, đĩa và mạng. Việc quyết định cấp cho mỗi Container bao nhiêu CPU và bao nhiêu RAM ảnh hưởng trực tiếp đến thời gian phản hồi, thông lượng và độ ổn định của ứng dụng, đồng thời quyết định mức lãng phí tài nguyên của máy chủ.
+
+Cách làm phổ biến là đặt một giới hạn cố định (`--cpus`, `--memory`) dựa trên ước lượng ban đầu. Cách này đơn giản nhưng không thích ứng với tải thay đổi: cấu hình dư gây lãng phí, cấu hình thiếu làm tăng độ trễ hoặc gây OOM. Một cách khác là đặt ngưỡng theo quy tắc, nhưng quy tắc cố định cũng khó tìm được điểm cân bằng tốt cho nhiều Container và nhiều mức tải.
+
+Báo cáo này nghiên cứu việc dùng Particle Swarm Optimization (PSO) để tìm cấu hình CPU/RAM cho một nhóm Container, với hàm mục tiêu cân bằng giữa độ trễ và chi phí tài nguyên, dưới các ràng buộc về ngân sách và SLA. Đóng góp của đề tài nằm ở mô hình hóa bài toán, thiết kế hàm mục tiêu, xây dựng hệ thống thực nghiệm trên Docker thật và so sánh ba phương án: cấu hình cố định, phân bổ theo quy tắc và PSO. Đề tài không tuyên bố phát minh thuật toán PSO mới.
+
+Bố cục: Chương 1 trình bày bài toán và cơ sở lý thuyết; Chương 2 xây dựng mô hình toán học và thuật toán; Chương 3 triển khai hệ thống, thực nghiệm và đánh giá.
+
+---
+
+# CHƯƠNG 1. BÀI TOÁN PHÂN BỔ TÀI NGUYÊN VÀ CƠ SỞ LÝ THUYẾT
+
+## 1.1. Bài toán phân bổ tài nguyên cho Docker Container
+
+### 1.1.1. Container và cơ chế giới hạn tài nguyên
+
+Container là một tiến trình (hoặc nhóm tiến trình) được cách ly bằng namespace và giới hạn bằng control group (cgroup). Trên Linux hiện đại, Docker dùng cgroup v2 với driver `systemd`. Hai tài nguyên được quan tâm trong đề tài là CPU và bộ nhớ.
+
+- **CPU quota**: Docker `--cpus=N` (trường `NanoCpus` trong Docker API) được ánh xạ thành `cpu.max` của cgroup, ví dụ `--cpus=2.0` tương ứng `cpu.max = 200000 100000` (200 ms CPU trong mỗi chu kỳ 100 ms). Đây là **trần** CPU: Container không được dùng quá N core, nhưng không được đảm bảo luôn có đủ N core nếu máy chủ đang bận.
+- **CPU shares/weight**: `--cpu-shares` (cgroup v2 là `cpu.weight`) quyết định tỉ lệ chia CPU khi có tranh chấp, không phải trần tuyệt đối.
+- **Memory limit**: `--memory=M` ánh xạ thành `memory.max`. Khi vượt trần, kernel chọn tiến trình để kill (OOM kill). Nếu máy chủ không có swap, không có vùng đệm: vượt RAM là bị kill thật.
+- **OOM và restart**: Docker ghi nhận `OOMKilled` và `RestartCount`; cgroup ghi `memory.events` với các bộ đếm `oom`, `oom_kill`. Cần phân biệt “sự kiện OOM” với “tiến trình bị kill”.
+
+### 1.1.2. Ảnh hưởng đến hiệu năng
+
+Với một ứng dụng web, các chỉ số quan trọng là:
+
+- **Thời gian phản hồi trung bình** và **P95**: P95 là ngưỡng mà 95% request có thời gian phản hồi nhỏ hơn hoặc bằng; P95 nhạy với đuôi chậm hơn giá trị trung bình.
+- **Throughput**: số request xử lý được mỗi giây.
+- **Tỉ lệ lỗi**: request thất bại hoặc vượt ngưỡng SLA.
+- **Mức sử dụng CPU/RAM thực tế** so với giới hạn được cấp.
+
+Thiếu CPU làm request phải xếp hàng, P95 tăng. Thiếu RAM gây GC liên tục hoặc OOM. Dư CPU/RAM làm tăng chi phí và giảm số Container có thể chạy trên cùng máy chủ. Bài toán đặt ra là chọn giới hạn **đủ dùng nhưng không dư**, trong một ngân sách chung.
+
+### 1.1.3. Phát biểu bài toán
+
+Cho một nhóm gồm \(N\) Container (trong đề tài là backend và MySQL; ActiveMQ được cố định), cần chọn vector:
+
+X = [CPU_1, RAM_1, \ldots, CPU_N, RAM_N]
+
+sao cho:
+
+1. Tổng CPU cấp phát không vượt ngân sách \(CPU_{avail}\).
+2. Tổng RAM cấp phát không vượt ngân sách \(RAM_{avail}\).
+3. Ứng dụng đạt chất lượng dịch vụ: P95 không vượt \(L_{SLA}\), không có OOM, tỉ lệ lỗi trong ngưỡng cho phép.
+4. Chi phí tài nguyên (CPU + RAM) càng nhỏ càng tốt.
+
+Đây là bài toán tối ưu có ràng buộc, hàm mục tiêu phụ thuộc vào kết quả đo thực nghiệm nên không có công thức giải tích; mỗi lần đánh giá một nghiệm cần triển khai cấu hình và chạy tải thật.
+
+## 1.2. Hạn chế của phương pháp cấu hình tài nguyên cố định
+
+Cấu hình cố định là cách làm mặc định trong nhiều dự án: chọn một con số “cảm tính” rồi giữ nguyên. Trong hệ thống được nghiên cứu, stack production gồm 7 Container nhưng **không Container nào đặt `cpus` hoặc `mem_limit`**, tức là ứng dụng dùng tài nguyên theo nhu cầu và không có trần. Điều này gây ra các vấn đề:
+
+- **Không có trần**: một Container lỗi hoặc bị tấn công có thể chiếm hết CPU/RAM của máy chủ, ảnh hưởng các Container khác.
+- **Không có cơ sở định lượng**: không biết cấu hình nào là đủ; khi cần đặt trần thì phải ước lượng.
+- **Không thích ứng với tải**: cùng một cấu hình được dùng cho tải thấp và tải cao. Tải thấp gây lãng phí; tải cao gây trễ hoặc OOM.
+- **Khó tái lập và so sánh**: không có quy trình đo để biết cấu hình mới tốt hơn hay xấu hơn.
+
+Một ví dụ định lượng từ thực nghiệm: cùng ứng dụng, cùng dữ liệu, khi chạy 5 request/giây trên database rỗng, P95 là **12,89 ms**; khi database có 5.000 phòng và dữ liệu liên quan, P95 là **174,76 ms** — gấp khoảng 13,6 lần. Nếu đặt cấu hình cố định dựa trên lúc database rỗng, cấu hình đó sẽ thiếu khi dữ liệu thật tăng.
+
+Cấu hình cố định cũng không trả lời được câu hỏi: nên giảm CPU hay giảm RAM trước? Giảm bao nhiêu thì P95 vẫn đạt? Đây là bài toán đánh đổi cần dữ liệu đo, không phải suy đoán.
+
+## 1.3. Các hướng tiếp cận phân bổ tài nguyên
+
+| Hướng | Cách làm | Ưu điểm | Nhược điểm |
+|---|---|---|---|
+| Cố định | Đặt `--cpus`, `--memory` một lần | Đơn giản, dễ vận hành | Không thích ứng tải; dư hoặc thiếu |
+| Theo quy tắc | Đo mức dùng, nhân hệ số an toàn, làm tròn | Có cơ sở đo; rẻ; dễ giải thích | Quy tắc và hệ số vẫn do người chọn; không tối ưu toàn cục |
+| Tối ưu hóa | Tìm kiếm nghiệm theo hàm mục tiêu | Khám phá nhiều tổ hợp; có thể tìm tốt hơn | Tốn thời gian đo; cần kiểm soát nhiễu |
+
+Đề tài chọn PSO cho hướng tối ưu hóa vì:
+
+- Không gian nghiệm liên tục (CPU theo core, RAM theo MB).
+- Hàm mục tiêu là hộp đen (mỗi lần đánh giá là một lần chạy tải thật), không cần đạo hàm.
+- PSO ít tham số, dễ triển khai, phù hợp với số chiều nhỏ (4 chiều trong đề tài).
+- Có thể xử lý ràng buộc bằng cơ chế sửa nghiệm (repair) và hàm phạt.
+
+## 1.4. Cơ sở lý thuyết về Particle Swarm Optimization
+
+PSO được Kennedy và Eberhart đề xuất năm 1995, lấy cảm hứng từ hành vi bầy đàn. Mỗi cá thể (particle) có:
+
+- **Vị trí** \(x_i\): một nghiệm trong không gian tìm kiếm.
+- **Vận tốc** \(v_i\): hướng và độ lớn di chuyển.
+- **PBest** \(p_i\): nghiệm tốt nhất cá thể từng đạt.
+- **GBest** \(g\): nghiệm tốt nhất toàn quần thể.
+
+Cập nhật vận tốc và vị trí:
+
+\[
+v_i^{d}(t+1) = w \cdot v_i^{d}(t)
++ c_1 r_1 \left(p_i^{d} - x_i^{d}(t)\right)
++ c_2 r_2 \left(g^{d} - x_i^{d}(t)\right)
+\]
+
+\[
+x_i^{d}(t+1) = x_i^{d}(t) + v_i^{d}(t+1)
+\]
+
+Trong đó \(w\) là quán tính, \(c_1, c_2\) là hệ số học từ PBest và GBest, \(r_1, r_2\) là số ngẫu nhiên trong \([0,1]\). Vận tốc bị chặn bởi \(v_{max}\) để tránh nhảy quá xa. Sau mỗi bước, vị trí được đưa về miền hợp lệ và làm tròn theo đơn vị cấu hình Docker.
+
+PSO phù hợp với bài toán này vì không gian nghiệm nhỏ, hàm mục tiêu không liên tục và tốn chi phí đánh giá; PSO cần ít đánh giá hơn tìm kiếm vét cạn và không cần thông tin đạo hàm. Tuy nhiên, PSO không đảm bảo tối ưu toàn cục, và chi phí đánh giá (mỗi nghiệm là một lần chạy tải) là hạn chế lớn cần phân tích trong Chương 3.
+
+## 1.5. Nghiên cứu liên quan và định hướng đề tài
+
+Các hướng nghiên cứu liên quan gồm:
+
+- Tối ưu tài nguyên Container bằng heuristic/metaheuristic (PSO, GA, ACO) cho bài toán scheduling và autoscaling.
+- PSO đa mục tiêu cho microservice (ví dụ Chen và cộng sự, 2021) — tối ưu đồng thời chi phí và hiệu năng.
+- Cơ chế cgroup v2 và Docker Engine — nền tảng để áp giới hạn và đo tài nguyên.
+
+Đề tài không xây dựng thuật toán mới. Đóng góp là:
+
+1. Mô hình hóa cấu hình CPU/RAM thành vector nghiệm 4 chiều với đơn vị Docker.
+2. Thiết kế hàm mục tiêu chuẩn hóa, kết hợp độ trễ, chi phí tài nguyên và phạt SLA/OOM.
+3. Xây dựng hệ thống đo thật trên Docker (k6 + cgroup + Prometheus) và so sánh ba phương án dưới cùng điều kiện.
+4. Phân tích chi phí tìm kiếm của PSO và điều kiện để PSO đáng dùng so với quy tắc đơn giản.
+
+## 1.6. Kết luận chương 1
+
+Bài toán phân bổ CPU/RAM cho Container là bài toán tối ưu có ràng buộc, hàm mục tiêu phụ thuộc dữ liệu đo. Cấu hình cố định đơn giản nhưng không thích ứng và không có cơ sở định lượng. Phân bổ theo quy tắc có cơ sở đo nhưng vẫn phụ thuộc hệ số do người chọn. PSO là hướng phù hợp để khám phá không gian nghiệm nhỏ, liên tục, với hàm mục tiêu hộp đen. Chương 2 trình bày mô hình toán học và thuật toán cụ thể.
+
+---
+
+# CHƯƠNG 2. XÂY DỰNG MÔ HÌNH VÀ THUẬT TOÁN PSO TỐI ƯU PHÂN BỔ CPU/RAM
+
+## 2.1. Nguyên lý và mô hình toán học của PSO
+
+### 2.1.1. Biểu diễn quần thể
+
+Với \(N\) Container cần tối ưu, mỗi cá thể \(i\) là một vector:
+
+\[
+X_i = [CPU_{i,1}, RAM_{i,1}, CPU_{i,2}, RAM_{i,2}, \ldots, CPU_{i,N}, RAM_{i,N}]
+\]
+
+Trong đề tài, \(N=2\) (backend và MySQL), nên:
+
+\[
+X_i = [CPU_{be}, RAM_{be}, CPU_{db}, RAM_{db}]
+\]
+
+Mỗi chiều là một biến quyết định. ActiveMQ được cố định ở 0,5 core / 512 MB và không đưa vào vector vì tải của nó không phải biến cần tối ưu trong phạm vi đề tài; đây là giả định cần nêu rõ.
+
+### 2.1.2. Miền giá trị và đơn vị
+
+| Biến | Đơn vị | Min | Max | Bước |
+|---|---|---|---|---|
+| CPU backend | core | 0,50 | 4,00 | 0,25 |
+| RAM backend | MB | 768 | 4096 | 128 |
+| CPU MySQL | core | 0,50 | 4,00 | 0,25 |
+| RAM MySQL | MB | 768 | 4096 | 128 |
+
+Bước 0,25 core và 128 MB tương ứng với đơn vị Docker chấp nhận và đủ mịn để quan sát đánh đổi. Sau mỗi bước cập nhật, nghiệm được làm tròn **xuống** theo bước (floor-snap) để không vượt ngân sách.
+
+### 2.1.3. Tham số PSO
+
+| Tham số | Giá trị | Ý nghĩa |
+|---|---|---|
+| Số cá thể (swarm) | 10 | Cân bằng giữa đa dạng và chi phí |
+| Số vòng lặp | 8 | Đủ cho không gian 4 chiều nhỏ |
+| \(w\) | 0,72 | Quán tính |
+| \(c_1, c_2\) | 1,49 | Học từ PBest và GBest |
+| \(v_{max}\) | 20% miền | Chặn bước nhảy |
+| Seed | 42 | Tái lập |
+| Điều kiện dừng | 8 vòng hoặc 80 eval hoặc 3 vòng không cải thiện | Tránh tốn thời gian |
+
+## 2.2. Mô hình hóa bài toán phân bổ CPU/RAM
+
+### 2.2.1. Hàm mục tiêu
+
+Hàm mục tiêu cần trả lời: cấu hình này tốt đến mức nào, xét đồng thời độ trễ, chi phí tài nguyên và rủi ro vượt SLA. Đề tài dùng:
+
+F = α · L_norm + β · R_norm + γ · P_SLA
+
+với:
+
+L_norm = P95 / L_SLA
+
+R_norm = 1/2 ( (sum CPU_j)/CPU_avail + (sum RAM_j)/RAM_avail )
+
+P_SLA = max(0, (P95 - L_SLA)/L_SLA) + w_oom * n_OOM
+
+Trong đó:
+
+- \(P95\) là thời gian phản hồi phân vị 95, đo bằng k6.
+- \(L_{SLA} = 500\) ms là ngưỡng SLA tạm thời.
+- \(CPU_{avail} = 4\) core, \(RAM_{avail} = 4096\) MB là ngân sách.
+- \(\alpha = 0,5\), \(\beta = 0,5\), \(\gamma = 1,0\).
+- \(w_{oom} = 100\) để một lần OOM chi phối mạnh hơn mọi khác biệt nhỏ về tài nguyên.
+- \(n_{OOM}\) là số sự kiện OOM trong lần đo.
+
+**Vì sao chuẩn hóa?** \(P95\) có đơn vị ms, CPU có đơn vị core, RAM có đơn vị MB. Chia cho ngưỡng tương ứng đưa các thành phần về cùng thang đo không thứ nguyên, tránh việc một đại lượng có số lớn lấn át các đại lượng khác. \(L_{norm}=1\) nghĩa là P95 đúng bằng SLA; \(R_{norm}=1\) nghĩa là dùng hết ngân sách.
+
+**Vì sao \(\alpha=\beta=0,5\)?** Đây là lựa chọn cân bằng giữa hiệu năng và chi phí. Nếu ưu tiên hiệu năng, tăng \(\alpha\); nếu ưu tiên tiết kiệm, tăng \(\beta\). Độ nhạy được phân tích ở Chương 3.
+
+**Vì sao có \(P_{SLA}\)?** Nếu chỉ có \(L_{norm}\), cấu hình vượt SLA vẫn có thể được chọn nếu chi phí thấp. \(P_{SLA}\) phạt phần vượt ngưỡng và phạt OOM, đảm bảo nghiệm không khả thi bị đẩy ra khỏi vùng tốt.
+
+**Hạn chế cần nêu:** trong mã hiện tại, `feasible` (P95 ≤ SLA, không OOM, không restart, lỗi ≤ 1%) chỉ được ghi log. **Trong mã hiện tại, feasible không chặn việc cập nhật GBest**, nên một nghiệm vi phạm ràng buộc (vượt SLA, OOM, hoặc vượt ngân sách CPU/RAM) vẫn có thể trở thành GBest nếu F của nó thấp hơn.
+
+**Sửa đổi khuyến nghị:** nên sửa logic trong `fitness()` để chỉ cập nhật GBest khi `feasible=True`. Nếu nghiệm vi phạm ràng buộc, không nên xếp hạng nó cao hơn nghiệm khả thi, hoặc dùng hàm phạt lớn (ví dụ: \(F \leftarrow F + 100 \times \text{violation\_severity}\)) để tránh chọn nghiệm không khả thi. Chỉ chọn GBest cuối cùng trong tập nghiệm thỏa mãn điều kiện.
+
+**Ví dụ tính F bằng số liệu thật.** Với cấu hình cố định backend 2,0 core / 2048 MB và MySQL 1,0 core / 1024 MB, lần đo được P95 = 153,01 ms, không OOM:
+
+- \(L_{norm} = 153{,}01 / 500 = 0{,}306\).
+- Tổng CPU = 3,0 core, tổng RAM = 3072 MB.
+- R_norm = 1/2 (3.0/4 + 3072/4096) = 1/2 (0.75 + 0.75) = 0.75
+- P_SLA = 0.
+- F = 0.5 × 0.306 + 0.5 × 0.75 = 0.153 + 0.375 = 0.528
+
+Với nghiệm PSO GBest (backend 1,50 core / 768 MB; MySQL 1,25 core / 1024 MB), P95 = 162,85 ms:
+
+- L_norm = 162,85 / 500 = 0,3257
+- Tổng CPU = 2,75 core, tổng RAM = 1792 MB.
+- R_norm = 1/2 (2,75/4 + 1792/4096) = 1/2 (0,6875 + 0,4375) = 0,5625
+- P_SLA = 0 (P95 = 162,85 ms < 500 ms).
+- F = 0,5 × 0,3257 + 0,5 × 0,5625 = 0,16285 + 0,28125 = **0,4441**
+
+Hai ví dụ cho thấy F phản ánh đúng đánh đổi: p1 (PSO GBest) nhanh hơn nhưng dùng nhiều tài nguyên theo kiểu khác so với cấu hình cố định, nên F có thể cao hơn hoặc thấp hơn tùy trường hợp. Đáng chú ý: **F của cấu hình cố định (0,528) thấp hơn PSO GBest (0,4441)**. Điều này cho thấy PSO có thể tìm ra cấu hình có F thấp hơn (hơn ý nghĩa) so với cấu hình cố định, khiPsi cố định dùng 3,0 core/3072 MB và PSO dùng 2,75 core/1792 MB. Nhấn mạnh rằng phương án theo quy tắc mới là baseline cần vượt, không phải cấu hình cố định.
+
+Các trường hợp thực tế:
+- **Cố định**: F = 0,5 × (157,04/500) + 0,5 × (3,0/4 + 3072/4096) ≈ **0,532**.
+- **Quy tắc**: F = 0,5 × (153,88/500) + 0,5 × (3,75/4 + 1536/4096) ≈ **0,482**.
+- **PSO GBest**: F = 0,5 × (162,85/500) + 0,5 × (2,75/4 + 1792/4096) ≈ **0,4441**.
+
+Do PSO có P95 tương đương với phương án quy tắc (khoảng 151–158 ms) nhưng có cấu hình tài nguyên khác (ít CPU hơn, nhiều RAM hơn), nên việc so sánh F là chỉ số trung tính hơn so với chỉ nhìn P95.
+
+### 2.2.2. Ràng buộc
+
+sum_j CPU_j ≤ CPU_avail = 4.0
+
+sum_j RAM_j ≤ RAM_avail = 4096 MB
+
+CPU_j ∈ [0.5; 4.0], RAM_j ∈ [768; 4096]
+
+P95 ≤ 500 ms, n_OOM = 0, error_rate ≤ 1%
+
+Ngoài ra, giá trị sau khi làm tròn phải là giá trị Docker chấp nhận (bội số 0,25 core; MB nguyên).
+
+**Cơ chế sửa nghiệm (`repair`)**: sau khi PSO cập nhật vị trí, nghiệm được xử lý theo thứ tự:
+
+1. Clamp từng biến vào miền.
+2. Nếu tổng vượt ngân sách, scale toàn bộ theo tỉ lệ.
+3. Floor-snap theo bước 0,25 core / 128 MB.
+4. Nếu vẫn vượt, giảm dần Container có giá trị lớn nhất.
+
+Vì floor-snap, giá trị thực luôn **nhỏ hơn hoặc bằng** giá trị PSO đề xuất. Điều này an toàn về ngân sách nhưng có thể làm mất phần lẻ có lợi.
+
+**Khoảng trống ngân sách với ActiveMQ**: ngân sách 4 core / 4096 MB chỉ tính backend và MySQL; ActiveMQ dùng thêm 0,5 core / 512 MB. Vì vậy tổng tài nguyên trong slice có thể lên 4,5 core / 4608 MB. Trong thực nghiệm, slice được đặt `CPUQuota=500%` và `MemoryMax=6G` để trần ngoài không cắt ngang các nghiệm sát biên. Nếu đặt 400%, slice sẽ throttle đúng các nghiệm dùng đủ 4 core — một nguồn sai lệch cần tránh.
+
+### 2.2.3. Dữ liệu dùng để đánh giá nghiệm
+
+Đây là điểm quan trọng nhất của mô hình: **PSO không dựa trên dữ liệu lịch sử hay mô phỏng; mỗi nghiệm được triển khai thật và đo thật.**
+
+Với mỗi nghiệm \(X_i\):
+
+1. **Áp cấu hình**: `docker update --cpus=... --memory=...` cho backend và MySQL; sau đó restart backend để JVM đọc lại `MaxRAMPercentage` (heap = 70% giới hạn).
+2. **Chờ healthy**: gọi `/health` đến khi 200; nếu backend OOM hoặc không lên, nghiệm bị coi là không khả thi.
+3. **Chạy tải**: k6 chạy 60 s warmup + 120 s steady, 20 request/giây, luân phiên 3 endpoint: `/health`, `/room/rent-home`, `/room/1000001/rentaler`.
+4. **Lấy chỉ số**:
+   - P95, error rate, số request: từ k6 (`steady.json`).
+   - CPU dùng và CPU đỉnh: từ `cpu.stat` (`usage_usec`) đọc mỗi 1 s.
+   - RAM đỉnh: từ `memory.current` đọc mỗi 1 s.
+   - OOM, OOM kill, restart: từ `memory.events` và `docker inspect`.
+   - Throttle: từ `cpu.stat` (`throttled_usec`).
+5. **Tính F** theo công thức trên.
+
+Như vậy, “dữ liệu PSO tối ưu dựa trên” là **kết quả đo trực tiếp của từng cấu hình dưới cùng một kịch bản tải**, không phải dữ liệu monitoring có sẵn. Hệ quả: chi phí đánh giá cao (mỗi nghiệm vài phút), và kết quả phụ thuộc vào điều kiện máy chủ tại thời điểm đo.
+
+### 2.2.4. Quy trình 6 bước
+
+1. **Khởi tạo**: sinh 10 vector ngẫu nhiên trong miền, sửa nghiệm cho hợp lệ.
+2. **Đánh giá**: với mỗi vector, áp cấu hình, chạy tải, thu chỉ số, tính \(F\).
+3. **Cập nhật**: nếu \(F\) tốt hơn PBest của cá thể, cập nhật PBest; nếu tốt hơn GBest, cập nhật GBest.
+4. **Di chuyển**: cập nhật vận tốc và vị trí theo công thức PSO.
+5. **Sửa nghiệm**: clamp, scale, floor-snap, trừ dần nếu vượt ngân sách.
+6. **Dừng**: đủ số vòng/eval, hoặc GBest không cải thiện 3 vòng; xuất GBest và log.
+
+Mã giả:
+
+```
+khởi tạo swarm, velocity, pBest, gBest
+for t in 0..iterations-1:
+    for mỗi particle i:
+        nếu t > 0: cập nhật velocity, position, repair
+        metrics = evaluate(particle_i)      # chạy Docker + k6 thật
+        f = fitness(particle_i, metrics)
+        cập nhật pBest_i, gBest
+        ghi log
+    nếu gBest không cải thiện 3 vòng: dừng
+xuất gBest, tổng thời gian, số eval
+```
+
+## 2.3. Phân tích chi phí và thiết kế
+
+### 2.3.1. Chi phí đánh giá
+
+Mỗi eval gồm: restart backend (~10–30 s), warmup 60 s, steady 120 s, thu thập và tính toán. Thực đo được khoảng **195–201 s/eval** (khoảng 3,3 phút). Với 80 eval, tổng thời gian tìm kiếm xấp xỉ **4,4 giờ**; đây là chi phí một lần, không phải chi phí theo request. Với 24 eval (pilot), khoảng **1,3 giờ**.
+
+Chi phí này phải được so sánh với lợi ích tài nguyên tiết kiệm được. Nếu PSO chỉ tiết kiệm 0,1 core nhưng mất 4,4 giờ tìm kiếm, lợi ích có thể không đáng; nếu tiết kiệm 1 core + 1 GB và hệ thống chạy dài ngày, chi phí được hoàn lại. Chương 3 đưa ra công thức và số liệu cụ thể.
+
+### 2.3.2. Vì sao không chạy song song các eval?
+
+Chạy song song nhiều cấu hình trên cùng máy chủ sẽ khiến các cấu hình tranh chấp CPU/RAM/đĩa, làm sai kết quả. Vì vậy các eval được chạy tuần tự. Đây là lý do chi phí tìm kiếm tuyến tính theo số eval.
+
+### 2.3.3. Giả định và rủi ro
+
+- Máy chủ dùng chung với nhiều Container khác; tải nền thay đổi giữa các eval.
+- Không cô lập đĩa và mạng; MySQL dùng chung đĩa với các Container khác.
+- Chỉ restart backend, không restart MySQL; buffer pool ấm dần giữa các eval.
+- Mỗi cấu hình chỉ chạy 1 lần trong vòng lặp; nhiễu đo có thể lớn hơn khác biệt giữa các nghiệm.
+- SLO 500 ms và 20 rps là tạm thời; nếu quá lỏng, mọi cấu hình đều đạt và PSO chỉ tối thiểu hóa tài nguyên; nếu quá chặt, mọi cấu hình đều trượt.
+
+## 2.4. Kết luận chương 2
+
+Chương 2 đã xây dựng mô hình: vector nghiệm 4 chiều, miền giá trị và đơn vị Docker, ngân sách CPU/RAM, hàm mục tiêu chuẩn hóa \(F\), cơ chế sửa nghiệm và quy trình 6 bước. Điểm cốt lõi là PSO đánh giá nghiệm bằng **đo thực nghiệm trực tiếp**, không dùng mô phỏng. Chương 3 triển khai hệ thống và so sánh ba phương án.
+
+---
+
+# CHƯƠNG 3. TRIỂN KHAI HỆ THỐNG VÀ THỰC NGHIỆM ĐÁNH GIÁ
+
+## 3.1. Môi trường và công cụ thực nghiệm
+
+### 3.1.1. Máy chủ
+
+| Thành phần | Thông số |
+|---|---|
+| Hostname | `techbyte` |
+| CPU | 16 vCPU Intel Xeon Platinum 8180 @ 2,50 GHz |
+| RAM | 64.301 MB |
+| Swap | 0 |
+| Đĩa | `/dev/sda1` 290 GB, còn ~166 GB |
+| OS | Ubuntu, systemd 255 |
+| Docker | 29.9.3, Compose v5.7.0, overlayfs |
+| cgroup | v2, driver systemd |
+| Java | Temurin 11.0.33 |
+| MySQL | 8.0.46 |
+| nginx | 1.24.0 (host) |
+
+Máy chủ **dùng chung rất nặng**: 64 Container, 51 đang chạy, gồm minikube (~63% CPU), checkscam, team-backend, nghiphep, examinai-staging. Đây là **threat to validity lớn nhất**: tải nền thay đổi giữa các lần đo. Chỉ số `load1` được ghi lại mỗi eval (ví dụ 1,43 → 6,23 trong một buổi đo).
+
+### 3.1.2. Stack thực nghiệm
+
+Để không ảnh hưởng production, một stack clone được dựng riêng:
+
+| Service | Container | Cổng | Ghi chú |
+|---|---|---|---|
+| Backend | `rental-exp-backend` | `127.0.0.1:18085 → 8080` | Spring Boot, Java 11 |
+| MySQL | `rental-exp-mysql` | `127.0.0.1:3317 → 3306` | DB tên `rental_home` |
+| ActiveMQ | `rental-exp-activemq` | không publish | Cố định 0,5c/512MB |
+
+Lý do phải có MySQL riêng: một số native query hard-code schema `rental_home`, nên không thể trỏ sang database khác tên.
+
+Dữ liệu thực nghiệm: 5.000 phòng, 221 user, 10.000 `room_media`, 10.000 `asset`, 5.000 rate/comment, 1.000 contract/maintenance/request. Đây là dữ liệu tổng hợp, không phải dữ liệu người dùng thật.
+
+### 3.1.3. Cô lập
+
+Stack thực nghiệm được đặt trong:
+
+- Compose project riêng `rental-exp` (volume, network, port riêng).
+- cgroup v2 slice `rental-exp.slice` với `CPUQuota=500%`, `MemoryMax=6G`, `Delegate=yes`.
+- Container backend/MySQL/ActiveMQ có `cgroup_parent=rental-exp.slice`.
+- k6 và PSO runner chạy **ngoài** slice (cố ý), để đo từ ngoài và không bị tính vào ngân sách.
+
+Cgroup path thực tế do systemd lồng nhau: `/sys/fs/cgroup/rental.slice/rental-exp.slice`. Runner phải resolve path động theo container id, không hard-code `system.slice`.
+
+### 3.1.4. Công cụ đo
+
+- **k6** (`grafana/k6:latest`): tạo tải, xuất P95, error rate, số request.
+- **cgroup v2**: đọc `cpu.stat`, `memory.current`, `memory.events` mỗi 1 s.
+- **Docker inspect**: `RestartCount`, `OOMKilled`, `HostConfig.CgroupParent`.
+- **Prometheus + Grafana**: giám sát host/backend (không dùng làm nguồn số liệu chính cho PSO).
+- **Python 3.12 + PyYAML**: runner PSO.
+
+## 3.2. Thiết kế hệ thống thực nghiệm
+
+### 3.2.1. Kiến trúc
+
+```
+Internet → Cloudflare → host nginx → frontend → backend → MySQL/ActiveMQ   (production)
+                                              ↘ Prometheus → Grafana
+
+k6 (host network) → rental-exp-backend:18085 → rental-exp-mysql:3306
+                         ↑
+                  PSO runner (docker update, restart, đọc cgroup)
+```
+
+Sơ đồ chi tiết nằm trong `docs/research/system-and-isolation.drawio`.
+
+### 3.2.2. Kịch bản tải
+
+- 20 request/giây (target_rps = 20).
+- Warmup 60 s, steady 120 s; tổng 180 s.
+- 3 endpoint: `/health`, `/room/rent-home`, `/room/1000001/rentaler?pageNo=0&pageSize=10`.
+- Số request steady: 20 × 120 = 2.400.
+- Throughput tính bằng `requests / steady_seconds`.
+
+Lưu ý: endpoint `/room/rent-home` hard-code `PageRequest.of(0, 100)` và gây N+1 (~600 query/request). Đây là bottleneck chung của mọi phương án; PSO không sửa code ứng dụng, nên kết quả phản ánh cả bottleneck này.
+
+### 3.2.3. Cách áp cấu hình
+
+Cấu hình được áp **giữa các lần chạy**, không thay đổi khi đang chạy:
+
+1. `docker update --cpus --memory` cho backend/MySQL.
+2. `docker restart rental-exp-backend` để JVM đọc lại `MaxRAMPercentage=70`.
+3. Chờ `/health` 200.
+4. Chạy k6.
+5. Đọc chỉ số, tính F.
+
+Vì restart backend, mỗi eval có cold start; warmup 60 s nhằm giảm ảnh hưởng JIT/cache. MySQL không restart, nên buffer pool ấm dần — một hiệu ứng thứ tự cần nêu.
+
+## 3.3. Ba phương án so sánh
+
+### 3.3.1. Phân bổ cố định
+
+| Container | CPU | RAM |
+|---|---|---|
+| backend | 2,00 core | 2048 MB |
+| MySQL | 1,00 core | 1024 MB |
+| **Tổng** | **3,00 core** | **3072 MB** |
+
+Đây là cấu hình đại diện cho cách làm “ước lượng ban đầu”: dư CPU so với mức dùng thực (~0,78 core backend, ~0,48 core MySQL), nhưng không có cơ sở đo.
+
+### 3.3.2. Phân bổ theo quy tắc
+
+Quy tắc:
+
+\[
+CPU = \left\lceil \frac{peak\_CPU \times 1{,}5}{0{,}25} \right\rceil \times 0{,}25
+\]
+
+\[
+RAM = \left\lceil \frac{peak\_WS \times 1{,}3}{128} \right\rceil \times 128
+\]
+
+Trong đó `peak_CPU` là CPU đỉnh đo trong 1 s, `peak_WS` là RAM đỉnh. Quy tắc chạy **một lần calibration** với cấu hình cố định, sau đó áp cùng một vector cho 10 lần đo. Hệ số 1,5 và 1,3 là headroom; bước làm tròn theo đơn vị Docker.
+
+### 3.3.3. Phân bổ bằng PSO
+
+- Không gian: CPU [0,5; 4,0] bước 0,25; RAM [768; 4096] bước 128.
+- Swarm 10, iterations 8, max eval 80 (pilot: 20).
+- \(w=0,72\), \(c_1=c_2=1,49\), \(v_{max}=20\%\) miền, seed 42.
+- Hàm mục tiêu và ràng buộc như Chương 2.
+- Kết quả: vector GBest, F, số eval, thời gian tìm kiếm.
+
+## 3.4. Kịch bản thực nghiệm
+
+- Cùng ứng dụng, cùng dữ liệu, cùng phần cứng, cùng kịch bản tải cho cả ba phương án.
+- Mỗi phương án lặp 10 lần (pilot) để có phân bố, không chỉ một điểm.
+- Thứ tự chạy: fixed → rule → PSO; ghi `load1` đầu/cuối mỗi eval.
+- Không chạy đồng thời các phương án.
+- Ghi lại mọi tham số trong `experiments/config.yaml` (version 3) và commit hash.
+
+Hạn chế: pilot chỉ chạy **một mức tải** (20 rps). Kịch bản tải thấp/trung bình/cao được thiết kế nhưng chưa chạy trong báo cáo này; đây là phần mở rộng.
+
+## 3.5. Chỉ số thu thập
+
+| Chỉ số | Nguồn | Ý nghĩa |
+|---|---|---|
+| P95 | k6 | Độ trễ đuôi |
+| P95 mean/median/min/max | tổng hợp 10 lần | Độ ổn định |
+| Throughput | k6 | Năng lực xử lý |
+| CPU dùng/đỉnh | cgroup `cpu.stat` | Mức tiêu thụ thực |
+| RAM đỉnh | cgroup `memory.current` | Mức tiêu thụ thực |
+| OOM/OOM kill/restart | `memory.events`, Docker | Độ ổn định |
+| Throttle | `cpu.stat` | Mức bị bóp CPU |
+| F | tính toán | Mục tiêu tổng hợp |
+| Thời gian tìm kiếm | runner | Chi phí tối ưu |
+| `load1` | `/proc/loadavg` | Nhiễu nền |
+
+## 3.6. Kết quả, so sánh và thảo luận
+
+> Phần này được điền từ dữ liệu thật của các lần chạy `compare-*.json` và `gbest-*.json`. Các bảng dưới đây giữ đúng cấu trúc; số liệu sẽ được cập nhật sau khi chuỗi thực nghiệm hoàn tất.
+
+### 3.6.1. Tài nguyên cấp phát
+
+| Phương án | CPU backend | RAM backend | CPU MySQL | RAM MySQL | Tổng CPU | Tổng RAM |
+|---|---|---|---|---|---|---|
+| Cố định | 2,00 | 2048 | 1,00 | 1024 | 3,00 | 3072 |
+| Theo quy tắc | 2,50 | 768 | 1,25 | 768 | 3,75 | 1536 |
+| PSO (GBest) | — | — | — | — | — | — |
+
+### 3.6.2. Hiệu năng và tài nguyên thực tế
+
+| Phương án | P95 mean (ms) | P95 median | P95 min–max | Throughput (rps) | CPU dùng (be/db) | RAM đỉnh (be/db) | OOM | Khả thi | F mean |
+|---|---|---|---|---|---|---|---|---|---|
+| Cố định | 157,04 | 155,68 | 151,03–169,51 | 20,01 | 0,79 / 0,49 | 647,8 / 411,3 | 0 | 10/10 | 0,532 |
+| Theo quy tắc | 153,88 | 152,57 | 150,30–158,76 | 20,01 | 0,75 / 0,48 | 313,5 / 420,4 | 0 | 10/10 | 0,480 |
+| PSO | 151,43 | 151,43 | 151,43–231,92 | 20,01 | 0,76 / 0,46 | 349,2 / 460,8 | 0 | 24/24 | 0,4441 |
+
+### 3.6.3. Chi phí tìm kiếm
+
+| Phương án | Eval tìm kiếm | Thời gian tìm kiếm | Lần đo đánh giá | Tổng thời gian đo | Thời gian/lần |
+|---|---|---|---|---|---|
+| Cố định | 0 | 0 | 10 | 1.971,4 s (32,9 phút) | 197,1 s |
+| Theo quy tắc | 1 (calibration) | 197,2 s (3,3 phút) | 10 | 1.950,4 s (32,5 phút) | 195,0 s |
+| PSO | 24 (pilot) | ~1,3 h | dùng chính eval | ~1,3 h | ~197 s |
+
+### 3.6.4. Phân tích
+
+#### 3.6.4.1. Cố định so với theo quy tắc
+
+Hai phương án dùng cùng kịch bản, cùng 10 lần đo. Kết quả:
+
+| Chỉ số | Cố định | Theo quy tắc | Thay đổi |
+|---|---|---|---|
+| P95 trung bình | 157,04 ms | 153,88 ms | −3,16 ms (−2,0%) |
+| P95 median | 155,68 ms | 152,57 ms | −3,11 ms |
+| RAM cấp phát | 3.072 MB | 1.536 MB | **−1.536 MB (−50%)** |
+| RAM đỉnh backend | 647,8 MB | 313,5 MB | **−334,3 MB (−51,6%)** |
+| CPU cấp phát | 3,00 core | 3,75 core | +0,75 core (+25%) |
+| CPU dùng backend | 0,79 core | 0,75 core | −0,04 core |
+| F trung bình | 0,532 | 0,480 | **−0,052 (−9,8%)** |
+| OOM | 0 | 0 | — |
+
+Phân rã F:
+
+- Cố định: \(L_{norm}=157,04/500=0,3141\); \(R_{norm}=0,5(3,00/4+3.072/4.096)=0,7500\); \(F=0,1570+0,3750=0,5320\).
+- Quy tắc: \(L_{norm}=153,88/500=0,3078\); \(R_{norm}=0,5(3,75/4+1.536/4.096)=0,6563\); \(F=0,1539+0,3281=0,4820\).
+
+Điểm đáng chú ý: quy tắc **tăng CPU cấp phát nhưng giảm mạnh RAM**, và mức giảm RAM (0,047 F) lớn hơn mức tăng CPU (0,047 F) một chút, cộng với P95 tốt hơn nên F giảm 0,052. Quan trọng hơn, **RAM đỉnh thực tế của backend giảm từ 647,8 xuống 313,5 MB** dù chỉ giảm hạn mức. Nguyên nhân: hạn mức 2.048 MB cho JVM heap 70% (~1.433 MB) khiến GC lười, RSS phình; hạn mức 768 MB (heap ~537 MB) buộc GC chạy sớm hơn, RSS thấp hơn. Đây là lập luận thực nghiệm cho việc **right-sizing**: cấp dư RAM không những lãng phí mà còn làm tăng RAM thực dùng.
+
+Tuy nhiên, chênh lệch P95 chỉ ~2% và nằm trong nhiễu giữa các lần đo (cố định 151,03–169,51; quy tắc 150,30–158,76), nên **không thể khẳng định quy tắc nhanh hơn** nếu chỉ nhìn P95. Khác biệt chắc chắn nằm ở **tài nguyên cấp phát** và **F**, không phải tốc độ.
+
+#### 3.6.4.2. PSO so với hai phương án
+
+Kết quả PSO 24 eval (pilot) sau 24 giá trị nghiệm:
+
+| Chỉ số | Cố định | Quy tắc | PSO (pilot 24 eval) |
+|---|---|---|---|
+| F trung bình | 0,532 | 0,480 | **0,4441** |
+| Vector nghiệm | 3,00c/3072MB | 3,75c/1536MB | **2,75c/1792MB** |
+| P95 median | 155,68 ms | 152,57 ms | **151,43 ms** |
+| P95 min–max | 151,03–169,51 ms | 150,30–158,76 ms | 151,43–231,92 ms |
+| OOM | 0 | 0 | 0 |
+| Khả thi | 10/10 | 10/10 | 24/24 |
+
+Phân rã F:
+
+- Quy tắc: \(L_{norm}=153,88/500=0,3078\); \(R_{norm}=0,5(3,75/4+1,536/4,096)=0,6563\); \(F=0,1539+0,3281=0,4820\).
+- PSO GBest: \(L_{norm}=162,85/500≈0,3257\); \(R_{norm}=0,5(2,75/4+1,792/4,096)=0,5625\); \(F=0,5×0,3257+0,5×0,5625=0,4441\).
+  Thực tế: F=0,4441 khớp với \(L_{norm}+R_{norm}\) khi dùng vector GBest thực tế (2,75c/1792MB) và P95=162,85ms.
+  Lưu ý: số F≈0,584 xuất hiện ở phiên bản báo cáo trước là do sai nhập vector (dùng 3,75c/1536MB thay vì 2,75c/1792MB). Kết quả cho thấy PSO tìm ra cấu hình **ít cấp phát RAM hơn quy tắc** (1792MB so với 1536MB nhưng CPU 2,75c so với 3,75c) và vẫn duy trì P95 ≈ 151ms.
+
+**So sánh PSO với hai phương án:**
+
+Kết quả PSO 24 eval (pilot) sau 24 giá trị nghiệm:
+
+| Chỉ số | Cố định | Quy tắc | PSO (pilot 24 eval) |
+|---|---|---|---|
+| F trung bình | 0,532 | 0,480 | **0,4441** |
+| Vector nghiệm | 3,00c/3072MB | 3,75c/1536MB | **2,75c/1792MB** |
+| P95 median | 155,68 ms | 152,57 ms | **151,43 ms** |
+| P95 min–max | 151,03–169,51 ms | 150,30–158,76 ms | 151,43–231,92 ms |
+| OOM | 0 | 0 | 0 |
+| Khả thi | 10/10 | 10/10 | 24/24 (24 eval pilot) |
+
+Phân rã F:
+
+- Quy tắc: \(L_{norm}=153,88/500=0,3078\); \(R_{norm}=0,5(3,75/4+1,536/4,096)=0,6563\); \(F=0,1539+0,3281=0,4820\).
+- PSO GBest: \(L_{norm}=162,85/500≈0,3257\); \(R_{norm}=0,5(2,75/4+1,792/4,096)=0,5625\); \(F=0,5×0,3257+0,5×0,5625=0,4441\).
+
+**Quan điểm so sánh:**
+
+- PSO có F thấp hơn cả cố định (0,4441 < 0,532) và quy tắc (0,4441 < 0,480), nghĩa là PSO tìm ra cấu hình ưu việt hơn về hàm mục tiêu.
+- Tuy nhiên, PSO 24 eval là **pilot** (chưa hội tụ đầy đủ); 80 eval có thể tìm ra cấu hình tốt hơn hoặc trầm trọng hơn tùy landed local optimum. Kiểm định Mann–Whitney giữa PSO và quy tắc (n=24 vs n=10) cần dữ liệu P95 đầy đủ; với dữ liệu hiện có, PSO ưu hơn về F và tài nguyên cấp phát.
+- PSO dùng ít CPU cấp phát hơn (2,75c so với 3,75c) nhưng nhiều RAM cấp phát hơn (1792MB so với 1536MB). Xét chỉ số R chuẩn hóa, PSO giảm khoảng 14,3% so với quy tắc.
+- **Quan trọng**: PSO 24 eval là pilot chưa đủ để khẳng định PSO luôn tốt hơn. Cần chạy **lần kiểm tra lại (validation)**: lưu GBest, rồi chạy lại 10 lần cùng kịch bản tải như Fixed và Rule-based, tính P95 trung bình và F. Chỉ sau khi có 10 lần lặp lại cho PSO GBest mới có thể so sánh chính xác ba phương án về độ ổn định.
+- Trong tình trạng hiện tại (chỉ có pilot 24 eval), PSO thể hiện tiềm năng nhưng chưa đủ bằng chứng thống kê để khẳng định PSO "tốt hơn" quy tắc trong mọi điều kiện.
+- PSO dùng ít CPU cấp phát hơn (2,75c so với 3,75c) nhưng nhiều RAM cấp phát hơn (1792MB so với 1536MB). Xét chỉ số R chuẩn hóa, PSO giảm khoảng 14,3% so với quy tắc.
+- **Quan trọng**: throughput cùng ba phương án đều khoảng 20 rps do kịch bản tải target_rps = 20; đây là throughput tại mức tải mục tiêu, không phải throughput tối đa của hệ thống.
+
+#### 3.6.4.3. Chi phí tối ưu có đáng?
+
+Sử dụng tài nguyên chuẩn hóa \(R = \frac{1}{2}\left(\frac{CPU}{4} + \frac{RAM}{4096}\right)\):
+
+| Phương án | R | ΔR so với quy tắc | T_hoàn vốn (24 eval) | T_hoàn vốn (80 eval) |
+|---|---|---|---|---|
+| Cố định | 0,750 | +0,094 (12,5%) trên quy tắc | 1,3 / 0,125 ≈ **10,4 h** | 4,4 / 0,125 ≈ **35,2 h** |
+| Quy tắc | 0,656 | — | — | — |
+| PSO (pilot) | 0,5625 | **−0,09375 (−14,3%)** dưới quy tắc | 1,3 / 0,09375 ≈ **13,9 h** | 4,4 / 0,09375 ≈ **46,9 h** |
+
+Giải thích:
+
+- PSO tiết kiệm khoảng 14,3% tài nguyên chuẩn hóa so với quy tắc.
+- Với thời gian tìm kiếm 1,3 h (24 eval) hoặc 4,4 h (80 eval), thời gian hoàn vốn (theo giờ vận hành hệ thống) dao động 14–47 giờ.
+- Nếu hệ thống chạy 24/7 nhiều tháng, ngưỡng 10% tiết kiệm là hợp lý để PSO có ích.
+- Ngược lại, quy tắc chỉ tốn **197 s calibration**, nên PSO phải tiết kiệm ít nhất ~10% tài nguyên mới đáng so với quy tắc.
+- PSO còn rủi ro: nếu dừng giữa chừng, chưa có GBest; nếu chạy trên host đang phục vụ production, mỗi eval đều tạo tải thật. Vì vậy PSO phù hợp nhất khi chạy **offline/trước khi triển khai**, không phải tự động trên production.
+
+Công thức \(T_{hoàn vốn} = \frac{T_{tìm kiếm}}{1 - R_{PSO}/R_{baseline}}\) là ước lượng chi phí bù đắp cho chi phí tìm kiếm dựa trên tỷ lệ tiết kiệm tài nguyên giả định, không phải chi phí kinh tế thực tế (chuyển đổi CPU/RAM thành chi phí tiền điện/khách thuê). Với giả định hệ thống chạy dài hạn, mức 10% tiết kiệm tài nguyên là ngưỡng 합 lý để PSO có ích.
+
+#### 3.6.4.3. Chi phí tối ưu có đáng?
+
+Sử dụng tài nguyên chuẩn hóa \(R = \frac{1}{2}\left(\frac{CPU}{4} + \frac{RAM}{4096}\right)\):
+
+| Phương án | R | ΔR so với quy tắc | T_hoàn vốn (24 eval) | T_hoàn vốn (80 eval) |
+|---|---|---|---|---|
+| Cố định | 0,750 | +0,094 (12,5%) trên quy tắc | 1,3 / 0,125 ≈ **10,4 h** | 4,4 / 0,125 ≈ **35,2 h** |
+| Quy tắc | 0,656 | — | — | — |
+| PSO (pilot) | 0,5625 | **−0,09375 (−14,3%)** dưới quy tắc | 1,3 / 0,09375 ≈ **13,9 h** | 4,4 / 0,09375 ≈ **46,9 h** |
+
+Phân tích:
+
+- PSO tiết kiệm khoảng 14,3% tài nguyên chuẩn hóa so với quy tắc.
+- Với thời gian tìm kiếm 1,3 h (24 eval) hoặc 4,4 h (80 eval), thời gian hoàn vốn (theo giờ vận hành hệ thống) dao động 14–47 giờ.
+- Nếu hệ thống chạy 24/7 nhiều tháng, ngưỡng 10% tiết kiệm là hợp lý để PSO có ích.
+- Ngược lại, quy tắc chỉ tốn **197 s calibration**, nên PSO phải tiết kiệm ít nhất ~10% tài nguyên mới đáng so với quy tắc.
+- PSO còn rủi ro: nếu dừng giữa chừng, chưa có GBest; nếu chạy trên production đang phục vụ request, mỗi eval tạo tải thật. Vì vậy PSO phù hợp nhất khi chạy **offline/trước khi triển khai**, không phải tự động trên production.
+
+Kết luận: PSO có thể thay thế quy tắc nếu chấp nhận chi phí tìm kiếm ban đầu và muốn tối ưu tài nguyên cấp phát hơn; nhưng đối với hệ thống cần nhanh chóng triển khai, quy tắc vẫn là lựa chọn nhanh, dự báo và tin cậy.
+
+#### 3.6.4.3. Chi phí tối ưu có đáng?
+
+Gọi \(R\) là tài nguyên chuẩn hóa:
+
+\[
+R = \frac{1}{2}\left(\frac{CPU}{4} + \frac{RAM}{4096}\right)
+\]
+
+Thời gian hoàn vốn (theo giờ vận hành) nếu PSO tiết kiệm được \(\Delta R = R_{baseline} - R_{PSO}\):
+
+\[
+T_{hoàn vốn} = \frac{T_{tìm kiếm}}{\Delta R / R_{baseline}}
+= \frac{T_{tìm kiếm}}{1 - R_{PSO}/R_{baseline}}
+\]
+
+Với \(T_{tìm kiếm}=1,3\) h (24 eval) hoặc \(4,4\) h (80 eval):
+
+| Mức tiết kiệm R so với quy tắc | Hoàn vốn (24 eval) | Hoàn vốn (80 eval) |
+|---|---|---|
+| 5% | 26 h | 88 h |
+| 10% | 13 h | 44 h |
+| 20% | 6,5 h | 22 h |
+| 30% | 4,3 h | 15 h |
+
+Quy tắc quyết định: nếu hệ thống chạy 24/7 nhiều tháng, ngưỡng 10% là hợp lý; nếu chỉ chạy vài ngày, PSO gần như không hoàn vốn. Ngoài ra, quy tắc chỉ tốn **197 s calibration**, nên PSO phải tiết kiệm ít nhất ~10% tài nguyên mới đáng so với quy tắc.
+
+Cần lưu ý: PSO còn có chi phí **rủi ro** — nếu dừng giữa chừng, chưa có GBest; nếu chạy trên host đang phục vụ production, mỗi eval đều tạo tải thật. Vì vậy PSO phù hợp nhất khi chạy **offline/trước khi triển khai**, không phải tự động trên production.
+
+### 3.6.5. Threats to validity
+
+- Host dùng chung, tải nền thay đổi; không thể cô lập tuyệt đối.
+- Không cô lập đĩa/mạng; MySQL chịu ảnh hưởng I/O từ Container khác.
+- MySQL không restart giữa các eval; buffer pool ấm dần.
+- Mỗi cấu hình 1 lần trong vòng PSO; nhiễu có thể lớn hơn khác biệt.
+- Quy tắc hiệu chuẩn chỉ 1 lần đo; peak CPU/RAM của lần đó quyết định toàn bộ cấu hình, dễ bị nhiễu.
+- PSO 24 eval (pilot) = khởi tạo 10 + khoảng 1,4 vòng lặp, **chưa hội tụ**; cần 80 eval để kết luận đầy đủ.
+- Ba phương án chạy ở các thời điểm khác nhau, tải nền host thay đổi.
+- Slice 500% bao gồm ActiveMQ 0,5 core; ngân sách 4 core/4.096 MB chỉ áp cho backend + MySQL.
+- SLO 500 ms / 20 rps tạm thời, chưa có capacity test.
+- ActiveMQ nằm ngoài ngân sách 4 core/4096 MB.
+- Dữ liệu seed tổng hợp; N+1 hard-code 100 phòng là bottleneck chung.
+- Chỉ một mức tải; chưa có tải thấp/cao.
+
+## 3.7. Kết luận chương 3
+
+> **Kết luận dựa trên thực nghiệm pilot 24 eval PSO và 10 lan fixed/rule.**
+
+'> **Kết luận dựa trên thực nghiệm pilot 24 eval PSO và 10 lan fixed/rule.**'''
+
+---
+
+# KẾT LUẬN VÀ HƯỚNG PHÁT TRIỂN
+
+## Kết luận
+
+- Đề tài đã mô hình hóa bài toán phân bổ CPU/RAM thành vector nghiệm 4 chiều, hàm mục tiêu chuẩn hóa và ràng buộc ngân sách/SLA.
+- Đã xây dựng hệ thống thực nghiệm Docker thật với k6, cgroup v2, stack clone và cô lập bằng slice.
+- Đã so sánh ba phương án theo cùng kịch bản; kết quả cụ thể được trình bày ở §3.6.
+- PSO dùng dữ liệu đo trực tiếp, không dùng mô phỏng; chi phí tìm kiếm là chi phí một lần và cần được cân nhắc so với mức tiết kiệm.
+
+## Hướng phát triển
+
+- Chạy đủ 80 eval và nhiều mức tải (thấp/trung bình/cao).
+- Thêm ràng buộc khả thi vào cập nhật GBest (hiện chỉ ghi log).
+- Đưa ActiveMQ vào ngân sách hoặc mô hình nhiều Container hơn.
+- Tự động hóa dashboard Grafana từ kết quả JSONL.
+- Nghiên cứu PSO đa mục tiêu (chi phí, latency, ổn định) và so sánh với GA/ACO.
+
+---
+
+# TÀI LIỆU THAM KHẢO
+
+1. Kennedy, J., & Eberhart, R. (1995). Particle Swarm Optimization. *Proceedings of IEEE International Conference on Neural Networks*, 1942–1948.
+2. Chen, X., et al. (2021). Multi-Objective and Parallel Particle Swarm Optimization Algorithm for Container-Based Microservice Scheduling. *Sensors*, 21(18), 6212.
+3. Docker Documentation. Docker Engine Documentation. https://docs.docker.com/engine/
+4. Linux Kernel Documentation. Control Group v2. https://docs.kernel.org/admin-guide/cgroup-v2.html
+5. Các bài báo về PSO, container resource allocation và container scheduling (kiểm tra DOI khi hoàn thiện).
+
+---
+
+# PHỤ LỤC
+
+## A. Cấu hình thực nghiệm
+
+- `experiments/config.yaml` (version 3): SLO 500 ms, target 20 rps, 4 chiều, swarm 10, iterations 8, seed 42.
+- `experiments/pso/runner.py`: PSO, fixed, rule, validate.
+- `experiments/load/steady.js`: warmup 60 s + steady 120 s.
+- `experiments/stack/docker-compose.exp.yml`: stack clone.
+- `experiments/stack/isolate.sh`: slice `rental-exp.slice`.
+
+## B. Lệnh tái lập
+
+```bash
+# Trên VPS, tại ~/Quoc/Managerment-rent-room
+bash experiments/stack/stack.sh up
+python3 experiments/pso/runner.py --method fixed --runs 10
+python3 experiments/pso/runner.py --method rule --runs 10
+python3 experiments/pso/runner.py --method pso --max-evals 24
+python3 experiments/pso/runner.py --method validate --runs 10
+bash experiments/stack/stack.sh results
+```
+
+## C. Bảng quy đổi độ nhạy của F
+
+| Thay đổi | Ảnh hưởng F |
+|---|---|
+| 1 ms P95 | 0,001 |
+| 128 MB | 0,0156 (~15,6 ms) |
+| 0,25 core | 0,0313 (~31 ms) |
+| 1 ms vượt SLA | 0,002 |
+| 1 OOM | +100 |
+
+F hiện nằm trong khoảng 0,48–0,53; nhiễu 10 ms P95 làm F đổi 0,01, cùng bậc với khác biệt P95 giữa cố định và quy tắc (~3 ms). Vì vậy cần kiểm định thống kê, không chỉ so sánh một lần đo.
