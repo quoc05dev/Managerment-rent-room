@@ -65,4 +65,4 @@ Khung nghiên cứu: `docs/research/00-rq.md`; cô lập tài nguyên: `docs/res
 
 - Không commit `.env` (đã gitignore); `.env.example` chỉ là mẫu.
 - MySQL/ActiveMQ/Grafana chỉ bind `127.0.0.1`; ra Internet qua Nginx + TLS.
-<!-- daily-check: 2026-12-11 -->
+<!-- daily-check: 2026-12-12 -->
